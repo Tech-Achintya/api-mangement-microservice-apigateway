@@ -219,44 +219,54 @@ public class RouteService {
 
     private void validate(RouteRequest request, Organization organization) {
         String tenantPrefix = "/" + organization.getSlug() + "/";
+        String pathPattern = request.getPathPattern();
 
-        if(!request.getPathPattern().startsWith(tenantPrefix)) {
+        if (!pathPattern.startsWith(tenantPrefix)) {
             throw new ApiException(HttpStatus.BAD_REQUEST,
                     "pathPattern must start with the tenant prefix " + tenantPrefix);
         }
 
-        if(!request.getTargetPathPrefix().startsWith("/")) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "targetPathPrefix must start with /");
+        String literalPath = pathPattern.endsWith("/**")
+                ? pathPattern.substring(0, pathPattern.length() - 3)
+                : pathPattern;
+
+        if (literalPath.isEmpty()
+                || literalPath.indexOf('*') >= 0
+                || literalPath.indexOf('?') >= 0
+                || literalPath.indexOf('{') >= 0
+                || literalPath.indexOf('}') >= 0
+                || literalPath.indexOf('#') >= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "Use a literal source path with an optional trailing /**");
+        }
+
+        String targetPathPrefix = request.getTargetPathPrefix();
+        try {
+            URI prefix = URI.create(targetPathPrefix);
+            if (!targetPathPrefix.startsWith("/")
+                    || prefix.getRawAuthority() != null
+                    || prefix.getRawQuery() != null
+                    || prefix.getRawFragment() != null) {
+                throw new IllegalArgumentException();
+            }
+        } catch (IllegalArgumentException exception) {
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "targetPathPrefix must be an absolute path without a query or fragment");
         }
 
         try {
-            URI uri = URI.create(request.getTargetBaseUrl());
-            if(!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())) {
+            URI base = URI.create(request.getTargetBaseUrl());
+            boolean http = "http".equalsIgnoreCase(base.getScheme())
+                    || "https".equalsIgnoreCase(base.getScheme());
+
+            if (!http || base.getHost() == null || base.getRawUserInfo() != null
+                    || base.getRawQuery() != null || base.getRawFragment() != null) {
                 throw new IllegalArgumentException();
             }
-        }
-        catch(IllegalArgumentException exception) {
+        } catch (IllegalArgumentException exception) {
             throw new ApiException(HttpStatus.BAD_REQUEST,
-                    "targetBaseUrl must be a valid HTTP or HTTPS URL");
-        }
-
-        normalizeMethods(request.getAllowedMethods());
-
-        for(HeaderRuleRequest rule : request.getHeaderRules()) {
-            String direction = rule.getDirection().toUpperCase(Locale.ENGLISH);
-            String action = rule.getAction().toUpperCase(Locale.ENGLISH);
-            if(!"REQUEST".equals(direction) && !"RESPONSE".equals(direction)) {
-                throw new ApiException(HttpStatus.BAD_REQUEST,
-                        "Header direction must be REQUEST or RESPONSE");
-            }
-            if(!"ADD".equals(action) && !"REMOVE".equals(action)) {
-                throw new ApiException(HttpStatus.BAD_REQUEST,
-                        "Header action must be ADD or REMOVE");
-            }
-            if("ADD".equals(action) &&
-                    (rule.getHeaderValue() == null || rule.getHeaderValue().trim().isEmpty())) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "ADD header rules require headerValue");
-            }
+                    "targetBaseUrl must be an HTTP or HTTPS URL with a host "
+                            + "and without credentials, a query, or a fragment");
         }
     }
 

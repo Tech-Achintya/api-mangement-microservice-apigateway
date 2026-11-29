@@ -15,7 +15,8 @@ public class GatewayConfigurationKafkaPublisher {
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
     private final String topic;
-
+    private static final Logger log =
+            LoggerFactory.getLogger(GatewayConfigurationKafkaPublisher.class);
     public GatewayConfigurationKafkaPublisher(KafkaTemplate<String, String> kafkaTemplate,
                                               ObjectMapper objectMapper,
                                               @Value("${gateway.kafka.configuration-topic}") String topic) {
@@ -32,10 +33,15 @@ public class GatewayConfigurationKafkaPublisher {
 
         try {
             kafkaTemplate.send(topic, key, objectMapper.writeValueAsString(event))
-                    .whenComplete((result, exception) -> {});
-        }
-        catch(Exception exception) {
-            System.out.println("Could not create Gateway configuration event " + event.getEventId());
+                    .whenComplete((result, failure) -> {
+                        if (failure != null) {
+                            log.error("Kafka delivery failed for configuration event {}",
+                                    event.getEventId(), failure);
+                        }
+                    });
+        } catch (RuntimeException exception) {
+            log.error("Unable to publish configuration event {}",
+                    event.getEventId(), exception);
         }
     }
 }

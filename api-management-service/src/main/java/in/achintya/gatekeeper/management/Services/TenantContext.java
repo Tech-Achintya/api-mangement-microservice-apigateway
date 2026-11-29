@@ -25,12 +25,15 @@ public class TenantContext {
             throw new ApiException(HttpStatus.FORBIDDEN, "Tenant identity is missing");
         }
 
-        Long organizationId = ((JwtAuthenticationToken) authentication).getToken()
+        Object claim = ((JwtAuthenticationToken) authentication)
+                .getToken()
                 .getClaim("organizationId");
 
-        if(organizationId == null) {
+        if (!(claim instanceof Number organizationIdClaim)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Tenant identity is missing");
         }
+
+        Long organizationId = organizationIdClaim.longValue();
 
         Organization organization = organizationRepository.findById(organizationId)
                 .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Organization does not exist"));
